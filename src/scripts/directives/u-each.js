@@ -12,8 +12,8 @@ const warnedShadowing = new WeakSet();
 
 /**
  * Parses "i in 5", "dog in dogs", or "(car, index) in cars" syntax, with dot notation and an
- * optional "... join '...'" suffix — shared with Component#computeOutput()'s own "u-each" case,
- * which needs "items" (the raw collection expression) to derive tracked deps without evaluating it.
+ * optional "... join '...'" suffix — shared with Component#computeOutput(), which evaluates
+ * "items" (the raw collection expression) to track its deps.
  *
  * @param {string} expression - The "u-each" attribute's raw expression.
  * @returns {{item?: string, index: string, items?: string, join?: string}} The parsed parts;

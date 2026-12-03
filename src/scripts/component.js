@@ -500,7 +500,7 @@ export default class Component {
    * @param {Object} attribute - A parsed attribute descriptor, as returned by "resolveAttributes()".
    * @param {Object} additionalHelperVariables - Extra variables available to the expression (see "evaluate()").
    * @param {Object} [options]
-   * @param {boolean} [options.withDeps] - When true, also resolves "u-each"'s deps from its raw expression (untracked by evaluate()).
+   * @param {boolean} [options.withDeps] - When true, also resolves the deps the attribute reads.
    * @returns {{output: *, deps: string[]}} The resolved output, and (when requested) its tracked deps.
    */
   computeOutput(attribute, additionalHelperVariables, { withDeps = false } = {}) {
@@ -509,11 +509,16 @@ export default class Component {
 
     if (directive === 'u-each') {
       if (withDeps) {
-        // "items" (e.g. "category.products") isn't evaluated here, so the best available dep is its own leading identifier; always returned as an array since callers call .some()/.includes() on it.
+        // "output" stays the raw expression (u-each parses it itself); "items" is evaluated only to track what it reads, e.g. "a" in "fn(a)" or "a.filter(...)".
         const { items } = parseEachExpression(expression);
-        const [rootIdentifier] = (items ?? '').match(/^[A-Za-z_$][\w$]*/) ?? [];
 
-        deps = rootIdentifier ? [rootIdentifier] : [];
+        try {
+          ({ deps } = this.evaluate(items, additionalHelperVariables));
+        } catch (error) {
+          // Not evaluable yet: fall back to its leading identifier, or an empty deps list would gate the loop off for good.
+          const [rootIdentifier] = (items ?? '').match(/^[A-Za-z_$][\w$]*/) ?? [];
+          deps = rootIdentifier ? [rootIdentifier] : [];
+        }
       }
     } else if (directive === 'u-prop') {
       // "expression" is a property path, not a JS expression, so it's read straight off "scope" (which falls through to an ancestor component), or off a loop variable that declares its first segment.

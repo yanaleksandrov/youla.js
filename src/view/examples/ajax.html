@@ -162,7 +162,7 @@ $ajax.delete(route, payload, options)
     <tr>
       <td><code>options</code></td>
       <td>
-        необязательный объект <code>{ headers, credentials, timeout, clearErrors, el, onProgress }</code> —
+        необязательный объект <code>{ headers, credentials, timeout, clearErrors, notify, el, onProgress }</code> —
         настройки одного запроса (см. таблицу ниже); третий аргумент, если колбэк прогресса не нужен
       </td>
     </tr>
@@ -198,6 +198,15 @@ $ajax.delete(route, payload, options)
         убирать ли ошибки полей в ближайшей форме или компоненте перед запросом; <code>false</code> —
         для фоновых запросов, которые не должны стирать ошибки последнего сохранения. Ошибки из
         ответа самого запроса выводятся в любом случае
+      </td>
+    </tr>
+    <tr>
+      <td><code>notify</code></td>
+      <td><code>true</code></td>
+      <td>
+        показывать ли уведомление об ошибке запроса; <code>false</code> — когда вызывающий код сам
+        обрабатывает ошибку, например повторяет запрос. Ошибки полей отмечаются в любом случае,
+        промис отклоняется как обычно
       </td>
     </tr>
     <tr>

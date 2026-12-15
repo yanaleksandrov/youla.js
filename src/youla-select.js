@@ -28,6 +28,9 @@ document.addEventListener('youla:init', ()=> {
       settings.closeOnSelect = false;
     }
 
+    // Page-wide defaults (e.g. localized searchPlaceholder), overridable by the expression.
+    Object.assign(settings, window.youla?.select);
+
     const { events: userEvents = {}, ...options } = output && typeof output === 'object' ? output : {};
     const events = { ...userEvents };
     Object.assign(settings, options);

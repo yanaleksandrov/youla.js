@@ -14,8 +14,9 @@ Element.prototype.scrollIntoView ??= () => {};
 // Answers every request with a 422 and the configured validation errors.
 class FakeXHR {
   static errors = {};
+  static status = 422;
   upload = {};
-  status = 422;
+  status = FakeXHR.status;
   open() {}
   abort() {}
   setRequestHeader() {}
@@ -212,5 +213,41 @@ describe('$ajax error key to field name mapping', () => {
     await submitWith({ 'user.phone': ['Required.'] }, '<input name="user[email]">');
 
     expect(notices).toEqual(['Required.']);
+  });
+});
+
+describe('$ajax "notify" option', () => {
+  let notices;
+
+  beforeAll(() => {
+    notices = [];
+    Youla.variable('notice', () => ({ add: text => notices.push(text) }));
+  });
+
+  afterEach(() => {
+    FakeXHR.status = 422;
+  });
+
+  it('rejects a 413 answer with "notify: false" without a notice', async () => {
+    notices.length = 0;
+    FakeXHR.status = 413;
+    FakeXHR.errors = {};
+    document.body.innerHTML = `
+      <div u-data>
+        <button type="button" id="upload" @click="$ajax.post('/upload', null, { notify: false }).catch(window.onUploadError)"></button>
+      </div>
+    `;
+    const failed = new Promise(resolve => {
+      window.onUploadError = resolve;
+    });
+    Youla.componentInitialize(document.querySelector('div'));
+    await tick();
+
+    document.getElementById('upload').click();
+    const error = await failed;
+
+    expect(error.status).toBe(413);
+    expect(error.data).toEqual({ errors: {} });
+    expect(notices).toEqual([]);
   });
 });

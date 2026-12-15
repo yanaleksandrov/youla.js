@@ -47,7 +47,7 @@ document.addEventListener('youla:init', () => {
    * @param {Event} e - Triggering event (unused).
    * @param {HTMLElement} el - Element `$ajax` was called on.
    * @returns {Object} `{ get, post, put, patch, delete }`, each `(route, payload?, options?) => Promise`;
-   *   options: `{ headers, credentials, timeout, clearErrors, el, onProgress }`.
+   *   options: `{ headers, credentials, timeout, clearErrors, notify, el, onProgress }`.
    */
   Youla.method('ajax', (e, el) => {
     const ajax = (method, route, payload, onProgress, options = {}) => {
@@ -94,12 +94,15 @@ document.addEventListener('youla:init', () => {
 
       // Errors move focus only if the user hasn't moved it since the request started.
       const focused = document.activeElement;
+      const notifies = options.notify ?? true;
 
       return new Promise((resolve, reject) => {
         xhr.__reject = reject;
 
         xhr.onerror = xhr.ontimeout = () => {
-          notify(config.messages.network, 'error');
+          if (notifies) {
+            notify(config.messages.network, 'error');
+          }
 
           reject(handled(new Error('Youla.js: "$ajax" network error.')));
         };
@@ -108,7 +111,7 @@ document.addEventListener('youla:init', () => {
           const parsed = parseJSON(xhr.responseText);
 
           if (xhr.status < 200 || xhr.status >= 300) {
-            showErrors(target, parsed, config, focused);
+            showErrors(target, parsed, config, focused, notifies);
 
             reject(handled(Object.assign(new Error(`Youla.js: "$ajax" failed with status ${xhr.status}.`), {
               status: xhr.status,
@@ -273,9 +276,10 @@ document.addEventListener('youla:init', () => {
    * @param {*} data - Parsed response body.
    * @param {Object} config - Effective configuration.
    * @param {Element|null} focused - Element focused when the request was sent.
+   * @param {boolean} notifies - Whether errors not shown inline become notifications.
    * @returns {void}
    */
-  function showErrors(el, data, config, focused) {
+  function showErrors(el, data, config, focused, notifies) {
     const scope    = scopeOf(el);
     const errors   = data?.errors && typeof data.errors === 'object' ? data.errors : {};
     const unplaced = [];
@@ -294,11 +298,13 @@ document.addEventListener('youla:init', () => {
       first ??= input;
     });
 
-    if (!first && !unplaced.length) {
+    if (notifies && !first && !unplaced.length) {
       unplaced.push(typeof data?.message === 'string' && data.message ? data.message : config.messages.failed);
     }
 
-    [...new Set(unplaced)].forEach(text => notify(text, 'error'));
+    if (notifies) {
+      [...new Set(unplaced)].forEach(text => notify(text, 'error'));
+    }
 
     if (first && document.activeElement === focused) {
       first.focus({ preventScroll: true });

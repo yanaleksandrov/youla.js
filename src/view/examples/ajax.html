@@ -147,7 +147,8 @@ $ajax.delete(route, payload, options)
       <td><code>payload</code></td>
       <td>
         необязательный объект — его пары добавляются в тело запроса вдобавок к полям элемента,
-        от имени которого вызван <code>$ajax</code>
+        от имени которого вызван <code>$ajax</code>. Массивы и вложенные объекты передаются в
+        скобочной нотации (см. ниже)
       </td>
     </tr>
     <tr>
@@ -249,6 +250,60 @@ $ajax.delete(route, payload, options)
   <code>[type="submit"]</code> внутри него получают класс <code>loadingClass</code>
   (<code>is-loading</code>), а сам элемент — <code>aria-busy="true"</code>. Оформление этого
   состояния (спиннер, затемнение) остаётся за CSS проекта.
+</p>
+
+<p>
+  Значения <code>payload</code> добавляются в скобочной нотации, которую понимают PHP и
+  большинство серверных фреймворков:
+</p>
+
+<table>
+  <tbody>
+    <tr>
+      <th>Значение в <code>payload</code></th>
+      <th>В теле запроса</th>
+    </tr>
+    <tr>
+      <td>строка, число, логическое значение</td>
+      <td><code>{ page: 2 }</code> → <code>page=2</code></td>
+    </tr>
+    <tr>
+      <td>массив</td>
+      <td><code>{ ids: [1, 2] }</code> → <code>ids[]=1&amp;ids[]=2</code></td>
+    </tr>
+    <tr>
+      <td>объект</td>
+      <td><code>{ item: { tags: ['a'] } }</code> → <code>item[tags][]=a</code></td>
+    </tr>
+    <tr>
+      <td>массив объектов или массивов</td>
+      <td><code>{ rows: [{ id: 1, qty: 2 }] }</code> → <code>rows[0][id]=1&amp;rows[0][qty]=2</code></td>
+    </tr>
+    <tr>
+      <td><code>File</code>, <code>Blob</code></td>
+      <td>
+        добавляются как есть, в том числе внутри массива: <code>{ files: [a, b] }</code> →
+        <code>files[]</code>
+      </td>
+    </tr>
+    <tr>
+      <td><code>null</code>, <code>undefined</code>, пустой массив</td>
+      <td>не добавляются</td>
+    </tr>
+  </tbody>
+</table>
+
+<pre>
+&lt;div u-data=&quot;{ selected: [3, 7], filters: { status: 'active', tags: ['new', 'sale'] } }&quot;&gt;
+  &lt;button @click=&quot;$ajax.get('products', { ids: selected, filters })&quot;&gt;Показать&lt;/button&gt;
+&lt;/div&gt;
+</pre>
+
+<p>
+  Запрос уйдёт на
+  <code>products?ids[]=3&amp;ids[]=7&amp;filters[status]=active&amp;filters[tags][]=new&amp;filters[tags][]=sale</code>,
+  а PHP получит <code>$_GET['ids'] === ['3', '7']</code> и
+  <code>$_GET['filters']['tags'] === ['new', 'sale']</code>.
 </p>
 
 <p>

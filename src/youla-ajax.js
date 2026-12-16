@@ -496,10 +496,49 @@ document.addEventListener('youla:init', () => {
     }
 
     if (payload && typeof payload === 'object') {
-      Object.entries(payload).forEach(([key, value]) => value != null && formData.append(key, value));
+      Object.entries(payload).forEach(([key, value]) => appendValue(formData, key, value));
     }
 
     return formData;
+  }
+
+  /**
+   * Appends a value using bracket notation for nested data: `ids[]=1`, `item[tags][]=a`, `rows[0][id]=1`.
+   * Skips null, undefined and empty arrays; files and blobs are appended as-is.
+   *
+   * @param {FormData} formData - Target body.
+   * @param {string} key - Field name, including brackets of the parent levels.
+   * @param {*} value - Value to append.
+   */
+  function appendValue(formData, key, value) {
+    if (value == null) {
+      return;
+    }
+
+    if (Array.isArray(value)) {
+      // Nested items need an index, otherwise the server splits `rows[][id]` and `rows[][name]` into separate rows.
+      value.forEach((item, index) => {
+        const nested = Array.isArray(item) || isPlainObject(item);
+        appendValue(formData, nested ? `${key}[${index}]` : `${key}[]`, item);
+      });
+    } else if (isPlainObject(value)) {
+      Object.entries(value).forEach(([name, item]) => appendValue(formData, `${key}[${name}]`, item));
+    } else {
+      formData.append(key, value);
+    }
+  }
+
+  /**
+   * @param {*} value
+   * @returns {boolean} Whether the value is an object literal (not a File, Blob, Date, etc.).
+   */
+  function isPlainObject(value) {
+    if (typeof value !== 'object') {
+      return false;
+    }
+
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
   }
 
   /**

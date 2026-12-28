@@ -1,4 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { Youla } from '../scripts/index';
 import { makeObservable, toRaw, RAW, reactive, forceRefresh } from '../scripts/reactivity';
 
 describe('makeObservable', () => {
@@ -86,6 +87,98 @@ describe('makeObservable', () => {
     expect(obs.n).toBe(5);
     expect(obs.s).toBe('x');
     expect(obs.b).toBe(true);
+  });
+});
+
+describe('objects with internal slots', () => {
+  const fileList = () => Object.assign(document.createElement('input'), { type: 'file' }).files;
+
+  // Each callback calls a native method that throws when "this" is a Proxy.
+  const cases = [
+    ['File', () => new File(['abc'], 'a.txt'), value => value.slice(0, 2).size, 2],
+    ['Blob', () => new Blob(['abc']), value => value.slice(0, 2).size, 2],
+    ['FileList', fileList, value => value.item(0), null],
+    ['FormData', () => new FormData(), value => value.has('a'), false],
+    ['Date', () => new Date(5), value => value.getTime(), 5],
+    ['Map', () => new Map([['a', 1]]), value => value.get('a'), 1],
+    ['Set', () => new Set(['a']), value => value.has('a'), true],
+    ['ArrayBuffer', () => new ArrayBuffer(4), value => value.slice(0, 2).byteLength, 2],
+    ['Promise', () => Promise.resolve(), value => typeof value.then(() => {}), 'object'],
+  ];
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+    delete window.raw;
+    delete window.use;
+  });
+
+  function mount(html) {
+    document.body.innerHTML = html;
+    Youla.componentInitialize(document.body.firstElementChild);
+    return document.body.firstElementChild;
+  }
+
+  it.each(cases)('reads %s from observed data as the same working object', (name, create, use, expected) => {
+    const value = create();
+    const obs = makeObservable({ value: null, list: [value], nested: { value } }, () => {});
+    obs.value = value;
+
+    expect(obs.value).toBe(value);
+    expect(obs.list[0]).toBe(value);
+    expect(obs.nested.value).toBe(value);
+    expect(use(obs.value)).toBe(expected);
+  });
+
+  it.each(cases)('passes %s to bindings and loop variables unwrapped', (name, create, use) => {
+    const value = create();
+    window.raw = value;
+    window.use = vi.fn(item => item === value && use(item));
+
+    mount(`
+      <div u-data="{ value: raw, list: [raw] }">
+        <i :title="use(value)"></i>
+        <template u-each="item in list"><b :title="use(item)"></b></template>
+      </div>`);
+
+    expect(window.use.mock.calls.length).toBeGreaterThanOrEqual(2);
+    window.use.mock.calls.forEach(([item]) => expect(item).toBe(value));
+  });
+
+  it('keeps the size of a file readable', () => {
+    const obs = makeObservable({ file: new File(['abc'], 'a.txt') }, () => {});
+    expect(obs.file.size).toBe(3);
+  });
+
+  it('updates bindings when a file is assigned and cleared', async () => {
+    window.raw = new File(['abc'], 'a.txt');
+    const root = mount(`
+      <div u-data="{ archive: null }">
+        <button :disabled="!archive"></button>
+        <i @click="archive = raw"></i>
+        <b @click="archive = null"></b>
+      </div>`);
+    const button = root.querySelector('button');
+    expect(button.disabled).toBe(true);
+
+    root.querySelector('i').click();
+    await vi.waitFor(() => expect(button.disabled).toBe(false));
+
+    root.querySelector('b').click();
+    await vi.waitFor(() => expect(button.disabled).toBe(true));
+  });
+
+  it('keeps class instances reactive, even with a custom string tag', () => {
+    class User {
+      name = 'a';
+      get [Symbol.toStringTag]() {
+        return 'User';
+      }
+    }
+    const onChange = vi.fn();
+    const obs = makeObservable({ user: new User() }, onChange);
+
+    obs.user.name = 'b';
+    expect(onChange).toHaveBeenCalledWith('name');
   });
 });
 

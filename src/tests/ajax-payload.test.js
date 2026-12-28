@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { Youla } from '../scripts/index';
 import '../youla-ajax';
 
@@ -36,6 +36,8 @@ beforeAll(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
+  delete window.files;
   document.body.innerHTML = '';
   FakeXHR.last = null;
 });
@@ -101,6 +103,53 @@ describe('$ajax payload serialization', () => {
       ['ids[]', '3'],
       ['ids[]', '7'],
       ['filters[tags][]', 'new'],
+    ]);
+  });
+
+  it('sends a file picked into component state as the same file', async () => {
+    const file = new File(['hello'], 'a.zip');
+    document.body.innerHTML = `
+      <div u-data="{ archive: null }">
+        <input type="file" @change="archive = $el.files[0] || null">
+        <button @click="$ajax.post('route', { archive }).catch(() => {})"></button>
+      </div>`;
+    Youla.componentInitialize(document.body.firstElementChild);
+    await tick();
+
+    const input = document.querySelector('input');
+    Object.defineProperty(input, 'files', { value: [file] });
+    input.dispatchEvent(new Event('change'));
+    await tick();
+
+    // jsdom accepts a proxied File where browsers stringify it, so the appended value itself is checked.
+    const append = vi.spyOn(FormData.prototype, 'append');
+    document.querySelector('button').click();
+    expect(append.mock.calls[0][1]).toBe(file);
+
+    const sent = FakeXHR.last.body.get('archive');
+    expect(sent).toBeInstanceOf(File);
+    expect(sent.name).toBe('a.zip');
+    expect(sent.size).toBe(5);
+  });
+
+  it('sends files nested in arrays and objects of component state', async () => {
+    const [a, b] = window.files = [new File(['a'], 'a.txt'), new File(['bcd'], 'b.txt')];
+    document.body.innerHTML = `
+      <div u-data="{ list: [files[0], files[1]], doc: { scan: files[1] } }">
+        <button @click="$ajax.post('route', { list, doc }).catch(() => {})"></button>
+      </div>`;
+    Youla.componentInitialize(document.body.firstElementChild);
+    await tick();
+
+    const append = vi.spyOn(FormData.prototype, 'append');
+    document.querySelector('button').click();
+    append.mock.calls.forEach(([, value], index) => expect(value).toBe([a, b, b][index]));
+
+    const entries = [...FakeXHR.last.body.entries()];
+    expect(entries.map(([key, { name, size }]) => [key, name, size])).toEqual([
+      ['list[]', 'a.txt', 1],
+      ['list[]', 'b.txt', 3],
+      ['doc[scan]', 'b.txt', 3],
     ]);
   });
 

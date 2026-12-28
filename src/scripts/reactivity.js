@@ -15,6 +15,20 @@ export function toRaw(value) {
   return (value && typeof value === 'object' && value[RAW]) || value;
 }
 
+// Built-ins keeping their data in internal slots, which a Proxy lacks, so their native methods throw on a wrapped instance.
+const SLOTTED_TAGS = ['Blob', 'File', 'FileList', 'FormData', 'Date', 'Map', 'Set', 'ArrayBuffer', 'Promise'].map(name => `[object ${name}]`);
+
+/**
+ * True if "value" must never be wrapped in a Proxy: a DOM node or a built-in with internal slots.
+ * Compared by string tag rather than "instanceof", so objects from a same-origin iframe match too.
+ *
+ * @param {*} value
+ * @returns {boolean}
+ */
+export function isRaw(value) {
+  return isNode(value) || SLOTTED_TAGS.includes(Object.prototype.toString.call(value));
+}
+
 // Array methods that mutate in place; reading one off an observed array (see "wrap()") hands back a wrapper that runs it on the raw array and then reports the change, so `list.push(item)` is reactive like `list = [...list, item]` without the copy.
 const ARRAY_MUTATORS = ['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin'];
 
@@ -29,7 +43,7 @@ const ARRAY_MUTATORS = ['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 're
  */
 export function makeObservable(data, onChange) {
   const wrap = (target) => {
-    if (target === null || typeof target !== 'object' || isNode(target)) {
+    if (target === null || typeof target !== 'object' || isRaw(target)) {
       return target;
     }
 

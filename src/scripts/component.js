@@ -1,6 +1,6 @@
-import { domWalk, isNode, closestDirective } from './dom';
+import { domWalk, closestDirective } from './dom';
 import { debounce } from './timing';
-import { makeObservable, RAW, toRaw } from './reactivity';
+import { makeObservable, isRaw, RAW, toRaw } from './reactivity';
 import { saferEval } from './eval';
 import { createEvent, getNextModifier, isKeyModifier, matchesKeyModifiers, SCROLL_EDGES, SCROLL_EDGE_GROUPS, SCROLL_OFFSET_MODIFIER } from './events';
 import { getForData, createMagicVariables, createRefsProxy, withMagicVariables, splitMagicVariables } from './magic-variables';
@@ -300,8 +300,8 @@ export default class Component {
 
         deps.push(prop);
 
-        // Same exclusion as reactivity.js's own wrap(): a DOM node must come back raw, or identity checks against it (indexOf/includes/===, e.g. against "$el") always fail — every read would return a *new* wrapper, never equal to anything else, wrapped or not.
-        if (typeof target[prop] === 'object' && target[prop] !== null && !isNode(target[prop])) {
+        // Same exclusion as reactivity.js's own wrap(): a DOM node or a built-in like File must come back raw, or identity checks (e.g. against "$el") and native methods fail on the wrapper.
+        if (typeof target[prop] === 'object' && target[prop] !== null && !isRaw(target[prop])) {
           return makeProxy(target[prop]);
         }
 
@@ -317,7 +317,7 @@ export default class Component {
     // "u-each" loop variables are passed to saferEval as separate parameters, so object-valued ones are wrapped the same way here or property reads on them go untracked.
     const trackedHelperVariables = Object.fromEntries(
       Object.entries(otherVariables).map(([key, value]) => [
-        key, (typeof value === 'object' && value !== null && !isNode(value)) ? makeProxy(value) : value
+        key, (typeof value === 'object' && value !== null && !isRaw(value)) ? makeProxy(value) : value
       ])
     );
 

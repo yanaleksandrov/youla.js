@@ -170,16 +170,102 @@ describe('u-pickadate', () => {
       expect(document.querySelector('input[type=hidden]').value).toBe('2026-10-19');
     });
 
-    it('removes the reset listener on destroy', () => {
+    const save = (el) => el.form.dispatchEvent(new CustomEvent('saved'));
+    const day = (number, ...time) => new Date(2026, 9, number, ...time);
+
+    it.each([
+      ['date', '2026-10-01', {}, [day(16)], [day(20)], '2026-10-16'],
+      ['empty value', '2026-10-01', {}, [], [day(20)], ''],
+      ['range', '2026-10-01,2026-10-03', { range: true }, [day(5), day(9)], [day(20), day(25)], '2026-10-05,2026-10-09'],
+    ])('returns to the saved %s', async (_, value, options, saved, changed, expected) => {
+      const { el, events, hidden } = mount(value);
+      pickadateDirective(el, options);
+      const dp = el._x_pickadate;
+
+      dp.clear();
+      saved.length && dp.selectDate(saved);
+      await settle();
+      const visible = el.value;
+      save(el);
+
+      dp.clear();
+      dp.selectDate(changed);
+      await settle();
+      expect(hidden()[0].value).not.toBe(expected);
+      events.length = 0;
+
+      // The second pass checks that restoring leaves the saved value intact.
+      for (let i = 0; i < 2; i++) {
+        el.form.reset();
+        await settle();
+
+        expect(el.value).toBe(visible);
+        expect(hidden()[0].value).toBe(expected);
+        expect(dp.selectedDates).toEqual(saved);
+        expect(events).toEqual([]);
+      }
+    });
+
+    it('returns to the saved time after the time is changed in place', async () => {
+      const { el, hidden } = mount('2026-10-16T17:45');
+      pickadateDirective(el, { timepicker: true });
+      save(el);
+
+      el._x_pickadate._onChangeTime({ hours: 9, minutes: 30 });
+      expect(hidden()[0].value).toBe('2026-10-16T09:30');
+
+      el.form.reset();
+      await settle();
+
+      expect(hidden()[0].value).toBe('2026-10-16T17:45');
+    });
+
+    it('ignores "saved" while restoring', async () => {
+      const { el, hidden } = mount('2026-10-16');
+      pickadateDirective(el, {});
+
+      el._x_pickadate.selectDate(day(20));
+      await settle();
+
+      el.form.reset();
+      save(el);
+      await settle();
+      expect(hidden()[0].value).toBe('2026-10-16');
+
+      el.form.reset();
+      await settle();
+      expect(hidden()[0].value).toBe('2026-10-16');
+    });
+
+    it.each([['2026-10-16'], [''], ['not a date']])('has correct FormData in a timeout set by a window reset listener for "%s"', async (value) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const { el } = mount(value);
+      pickadateDirective(el, {});
+
+      el._x_pickadate.selectDate(day(20));
+      await settle();
+
+      const read = new Promise((resolve) => {
+        window.addEventListener('reset', () => setTimeout(() => resolve([new FormData(el.form).get('date'), el.value])), { once: true });
+      });
+      el.form.reset();
+
+      expect(await read).toEqual([value, value]);
+      await settle();
+      expect([new FormData(el.form).get('date'), el.value]).toEqual([value, value]);
+    });
+
+    it('removes the form listeners on destroy', () => {
       const { el } = mount('2026-10-19');
       const add = vi.spyOn(el.form, 'addEventListener');
       const remove = vi.spyOn(el.form, 'removeEventListener');
       pickadateDirective(el, {});
 
-      const onReset = add.mock.calls.find(([type]) => type === 'reset')[1];
+      const added = add.mock.calls.filter(([type]) => ['reset', 'saved'].includes(type));
       el._x_pickadate.destroy();
 
-      expect(remove).toHaveBeenCalledWith('reset', onReset);
+      expect(added).toHaveLength(2);
+      added.forEach(([type, handler]) => expect(remove).toHaveBeenCalledWith(type, handler));
     });
   });
 });

@@ -81,7 +81,7 @@ document.addEventListener('youla:init', ()=> {
     const hidden = document.createElement('input');
     const name = el.getAttribute('name');
     const form = el.getAttribute('form');
-    const initial = el.value.trim();
+    let initial = el.value.trim();
     const parsed = parseIso(initial);
 
     hidden.type = 'hidden';
@@ -232,8 +232,11 @@ document.addEventListener('youla:init', ()=> {
     let synced = hidden.value;
     let resetting = false;
 
-    const initialDates = [...dp.selectedDates];
-    const initialHidden = hidden.value;
+    // Copies are required: the library changes the time on the selected Date objects in place.
+    const copyDates = (dates) => dates.map((date) => new Date(date));
+
+    let initialDates = copyDates(dp.selectedDates);
+    let initialHidden = hidden.value;
 
     // The library fires a non-bubbling "change" on the field after every write, so the hidden value is final here.
     const sync = () => {
@@ -256,30 +259,49 @@ document.addEventListener('youla:init', ()=> {
 
     // "reset" fires before the browser restores values, and a hidden field's value isn't restored at all; native reset emits no "change".
     const resetForm = el.form;
-    const onReset = () => setTimeout(() => {
+    const writeInitial = () => {
+      if (initialDates.length) {
+        dp._setInputValue();
+      } else {
+        el.value = initial;
+        hidden.value = initialHidden;
+      }
+
+      synced = hidden.value;
+    };
+
+    const restore = () => {
       if (dp.isDestroyed) return;
 
-      resetting = true;
       dp.selectedDates.length && dp.clear({ silent: true });
-      initialDates.length && dp.selectDate(initialDates.map((date) => new Date(date)), { silent: true });
+      initialDates.length && dp.selectDate(copyDates(initialDates), { silent: true });
+      writeInitial();
 
-      // Runs after the library's own deferred write of both fields.
+      // Runs after the library's own deferred write, which blanks a field without dates.
       setTimeout(() => {
         if (dp.isDestroyed) return;
 
-        if (initialDates.length) {
-          dp._setInputValue();
-        } else {
-          el.value = initial;
-          hidden.value = initialHidden;
-        }
-
-        synced = hidden.value;
+        initialDates.length || writeInitial();
         resetting = false;
       });
-    });
+    };
+
+    const onReset = () => {
+      resetting = true;
+      setTimeout(restore);
+    };
+
+    // After a save, the current value becomes the one "reset" returns to.
+    const onSaved = () => {
+      if (resetting) return;
+
+      initialDates = copyDates(dp.selectedDates);
+      initial = el.value;
+      initialHidden = hidden.value;
+    };
 
     resetForm?.addEventListener('reset', onReset);
+    resetForm?.addEventListener('saved', onSaved);
 
     const destroy = dp.destroy;
 
@@ -292,6 +314,7 @@ document.addEventListener('youla:init', ()=> {
       el.removeEventListener('input', sync);
       el.removeEventListener('change', sync);
       resetForm?.removeEventListener('reset', onReset);
+      resetForm?.removeEventListener('saved', onSaved);
       destroy();
 
       name !== null && el.setAttribute('name', name);

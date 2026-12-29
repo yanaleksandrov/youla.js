@@ -1,6 +1,6 @@
-import { domWalk, isNode, closestDirective } from './dom';
+import { domWalk, closestDirective } from './dom';
 import { debounce } from './timing';
-import { makeObservable, RAW, toRaw } from './reactivity';
+import { makeObservable, isRaw, RAW, toRaw } from './reactivity';
 import { saferEval } from './eval';
 import { createEvent, getNextModifier, isKeyModifier, matchesKeyModifiers, SCROLL_EDGES, SCROLL_EDGE_GROUPS, SCROLL_OFFSET_MODIFIER } from './events';
 import { getForData, createMagicVariables, createRefsProxy, withMagicVariables, splitMagicVariables } from './magic-variables';
@@ -300,8 +300,8 @@ export default class Component {
 
         deps.push(prop);
 
-        // Same exclusion as reactivity.js's own wrap(): a DOM node must come back raw, or identity checks against it (indexOf/includes/===, e.g. against "$el") always fail — every read would return a *new* wrapper, never equal to anything else, wrapped or not.
-        if (typeof target[prop] === 'object' && target[prop] !== null && !isNode(target[prop])) {
+        // Same exclusion as reactivity.js's own wrap(): a DOM node or a built-in like File must come back raw, or identity checks (e.g. against "$el") and native methods fail on the wrapper.
+        if (typeof target[prop] === 'object' && target[prop] !== null && !isRaw(target[prop])) {
           return makeProxy(target[prop]);
         }
 
@@ -317,7 +317,7 @@ export default class Component {
     // "u-each" loop variables are passed to saferEval as separate parameters, so object-valued ones are wrapped the same way here or property reads on them go untracked.
     const trackedHelperVariables = Object.fromEntries(
       Object.entries(otherVariables).map(([key, value]) => [
-        key, (typeof value === 'object' && value !== null && !isNode(value)) ? makeProxy(value) : value
+        key, (typeof value === 'object' && value !== null && !isRaw(value)) ? makeProxy(value) : value
       ])
     );
 
@@ -605,6 +605,10 @@ export default class Component {
           if (event) {
             // "u-prop"'s own modifiers (.number, .trim, .local, .cookie, .lazy) shape the bound value, not the event, so only forward modifiers for a real "@event" attribute.
             self.attachListener(el, event, directive === 'u-prop' ? [] : modifiers, propExpression || expression);
+          }
+
+          if (propExpression) {
+            self.syncOnReset(el, expression, propExpression);
           }
 
           // Attribute binding ("bind") is a distinct mechanism from directives, resolved and dispatched the same way but never looked up in the directive registry; see ./attributes
@@ -975,6 +979,65 @@ export default class Component {
     if (target !== el) {
       cleanupOnDisconnect(el, () => target.removeEventListener(event, handler, options));
     }
+  }
+
+  /**
+   * Writes a "u-prop" field's restored value back to data after a native form reset, which emits no "input"/"change".
+   *
+   * @param {HTMLElement} el - The bound form field.
+   * @param {string} expression - The "u-prop" property path.
+   * @param {string} propExpression - The expression writing the field's value, from "generateExpressionForProp()".
+   */
+  syncOnReset(el, expression, propExpression) {
+    const loopVariables = getForData(el);
+
+    // Fields of a "u-each" item have no initial value of their own; the component restores its rows itself.
+    if (resolvePropSource(expression, this.scope, loopVariables) === loopVariables) {
+      return;
+    }
+
+    const sync = e => {
+      if (e.defaultPrevented || !el.isConnected) {
+        return;
+      }
+
+      const source = resolvePropSource(expression, this.scope, this.getPropVariables(this.getHelperVariables(el)));
+      const value  = getNestedObjectValue(source, expression);
+
+      // The expression toggles the value inside the array, so it must run only when the two differ.
+      if (el.type === 'checkbox' && Array.isArray(value) && value.includes(el.value) === el.checked) {
+        return;
+      }
+
+      // The expression keeps the current value for an unchecked radio, which is stale when the group has no default.
+      if (el.type === 'radio' && !el.checked && value === el.value) {
+        const path = parsePropPath(expression);
+        const leaf = path.pop();
+        path.reduce((target, key) => target[key], source)[leaf] = '';
+        return;
+      }
+
+      this.invokeListener(propExpression, e, el);
+    };
+
+    const target  = el.ownerDocument;
+    const handler = e => {
+      if (el.form !== e.target) {
+        return;
+      }
+
+      // "reset" fires before the browser restores the values.
+      setTimeout(() => sync(e));
+
+      // A refresh already queued would write the old data over the restored values, so it's moved after the sync.
+      for (let component = this; component; component = component.parent) {
+        component.refreshPending && component.scheduleRefresh();
+      }
+    };
+
+    // Captured, so a "stopPropagation()" on the form doesn't hide the event.
+    target.addEventListener('reset', handler, true);
+    cleanupOnDisconnect(el, () => target.removeEventListener('reset', handler, true));
   }
 
   /**

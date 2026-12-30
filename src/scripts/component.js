@@ -1,6 +1,6 @@
 import { domWalk, closestDirective } from './dom';
 import { debounce } from './timing';
-import { makeObservable, isRaw, RAW, toRaw } from './reactivity';
+import { makeObservable, isRaw, RAW, readProperty, toRaw } from './reactivity';
 import { saferEval } from './eval';
 import { createEvent, getNextModifier, isKeyModifier, matchesKeyModifiers, SCROLL_EDGES, SCROLL_EDGE_GROUPS, SCROLL_OFFSET_MODIFIER } from './events';
 import { getForData, createMagicVariables, createRefsProxy, withMagicVariables, splitMagicVariables } from './magic-variables';
@@ -281,6 +281,20 @@ export default class Component {
   }
 
   /**
+   * Finds the data that "prop" resolves to in "scope": this component's own, or the nearest ancestor's declaring it.
+   *
+   * @param {string|symbol} prop
+   * @returns {Object} The owning component's observable data.
+   */
+  getOwnerData(prop) {
+    let owner = this;
+    while (owner.parent && !(prop in owner.data)) {
+      owner = owner.parent;
+    }
+    return owner.data;
+  }
+
+  /**
    * Evaluates an expression (or calls a function) against the component's data, tracking
    * which top-level data properties were read via a dependency-tracking proxy.
    *
@@ -289,10 +303,12 @@ export default class Component {
    * @returns {{output: *, deps: string[]}} The evaluated result and the property names it read.
    */
   evaluate(expressionOrFn, additionalHelperVariables) {
-    let deps = [];
+    const self  = this;
+    const scope = this.scope;
+    const deps  = [];
 
     const makeProxy = (data) => new Proxy(data, {
-      get(target, prop) {
+      get(target, prop, receiver) {
         // Lets reactivity.js's toRaw() see through this proxy too, so a value read here and written back through makeObservable's proxy isn't wrapped again (see toRaw()).
         if (prop === RAW) {
           return toRaw(target);
@@ -300,16 +316,16 @@ export default class Component {
 
         deps.push(prop);
 
-        // Same exclusion as reactivity.js's own wrap(): a DOM node or a built-in like File must come back raw, or identity checks (e.g. against "$el") and native methods fail on the wrapper.
-        if (typeof target[prop] === 'object' && target[prop] !== null && !isRaw(target[prop])) {
-          return makeProxy(target[prop]);
-        }
+        // A getter's "this" is the data declaring it, so a child's same-named property can't leak into a parent's getter.
+        const owner = target === scope ? self.getOwnerData(prop) : target;
+        const value = readProperty(owner, prop, owner === target ? receiver : makeProxy(owner));
 
-        return target[prop];
+        // Same exclusion as reactivity.js's own wrap(): a DOM node or a built-in like File must come back raw, or identity checks (e.g. against "$el") and native methods fail on the wrapper.
+        return (typeof value === 'object' && value !== null && !isRaw(value)) ? makeProxy(value) : value;
       }
     });
 
-    const proxiedData = makeProxy(this.scope);
+    const proxiedData = makeProxy(scope);
 
     // Magic variables skip the tracking proxy since wrapping a DOM element would break native calls like $el.closest(); they're layered onto $data instead (see withMagicVariables).
     const { magicVariables, otherVariables } = splitMagicVariables(additionalHelperVariables);

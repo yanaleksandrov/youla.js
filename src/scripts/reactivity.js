@@ -29,6 +29,19 @@ export function isRaw(value) {
   return isNode(value) || SLOTTED_TAGS.includes(Object.prototype.toString.call(value));
 }
 
+/**
+ * Reads "obj[prop]", running a getter declared on the object itself with "receiver" as "this", so its own reads go through the proxy.
+ * Inherited getters keep "obj", since built-ins (e.g. URL) and "#private" fields throw on a Proxy.
+ *
+ * @param {object} obj
+ * @param {string|symbol} prop
+ * @param {object} receiver - The proxy the property is read through.
+ * @returns {*}
+ */
+export function readProperty(obj, prop, receiver) {
+  return Reflect.getOwnPropertyDescriptor(obj, prop)?.get ? Reflect.get(obj, prop, receiver) : obj[prop];
+}
+
 // Array methods that mutate in place; reading one off an observed array (see "wrap()") hands back a wrapper that runs it on the raw array and then reports the change, so `list.push(item)` is reactive like `list = [...list, item]` without the copy.
 const ARRAY_MUTATORS = ['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin'];
 
@@ -60,7 +73,7 @@ export function makeObservable(data, onChange) {
 
         return true;
       },
-      get: (obj, prop) => {
+      get: (obj, prop, receiver) => {
         if (prop === RAW) {
           return obj;
         }
@@ -75,7 +88,7 @@ export function makeObservable(data, onChange) {
           };
         }
 
-        return wrap(obj[prop]);
+        return wrap(readProperty(obj, prop, receiver));
       },
     });
   };
